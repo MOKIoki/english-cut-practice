@@ -11,12 +11,26 @@ type Question = {
   explanation: string;
 };
 
-type Mode = "top" | "practice" | "speedCountdown" | "speed" | "speedResult" | "verb";
+type Mode =
+  | "top"
+  | "practice"
+  | "speedCountdown"
+  | "speed"
+  | "speedResult"
+  | "verb"
+  | "verbSpeedCountdown"
+  | "verbSpeed"
+  | "verbSpeedResult";
 
 type SpeedResult = {
   question: Question;
   selectedEndIndex: number;
   result: "correct" | "short" | "long";
+};
+type VerbSpeedResult = {
+  question: Question;
+  selectedIndex: number;
+  result: "correct" | "wrong";
 };
 function shuffleQuestions(source: Question[]) {
   const copied = [...source];
@@ -585,6 +599,14 @@ const [verbScore, setVerbScore] = useState(0);
 const [verbSelectedIndex, setVerbSelectedIndex] = useState<number | null>(null);
 const [verbAnswered, setVerbAnswered] = useState(false);
 const [verbFinished, setVerbFinished] = useState(false);
+const [verbSpeedQuestions, setVerbSpeedQuestions] = useState<Question[]>([]);
+const [verbSpeedIndex, setVerbSpeedIndex] = useState(0);
+const [verbSpeedTimeLeft, setVerbSpeedTimeLeft] = useState(30);
+const [verbSpeedResults, setVerbSpeedResults] = useState<VerbSpeedResult[]>([]);
+const [verbSpeedFeedback, setVerbSpeedFeedback] = useState("");
+const [verbSpeedSelectedIndex, setVerbSpeedSelectedIndex] = useState<number | null>(null);
+const [verbSpeedBestScore, setVerbSpeedBestScore] = useState(0);
+const [verbSpeedIsNewBest, setVerbSpeedIsNewBest] = useState(false);
   const [dragStartIndex, setDragStartIndex] = useState<number | null>(null);
   const [dragEndIndex, setDragEndIndex] = useState<number | null>(null);
   const [isTracing, setIsTracing] = useState(false);
@@ -609,6 +631,15 @@ const verbQuestion = verbQuestions[verbIndex] ?? questions[0];
 const verbAnswerIndex = getMainVerbIndex(verbQuestion);
 const verbIsCorrect =
   verbAnswered && verbSelectedIndex === verbAnswerIndex;
+  const verbSpeedQuestion =
+  verbSpeedQuestions[verbSpeedIndex % verbSpeedQuestions.length] ?? questions[0];
+const verbSpeedAnswerIndex = getMainVerbIndex(verbSpeedQuestion);
+const verbSpeedCorrectCount = verbSpeedResults.filter(
+  (item) => item.result === "correct"
+).length;
+const verbSpeedWrongCount = verbSpeedResults.filter(
+  (item) => item.result === "wrong"
+).length;
   const selectedStart =
     dragStartIndex !== null && dragEndIndex !== null
       ? Math.min(dragStartIndex, dragEndIndex)
@@ -640,12 +671,19 @@ const verbIsCorrect =
   const speedShortCount = speedResults.filter((item) => item.result === "short").length;
   const speedLongCount = speedResults.filter((item) => item.result === "long").length;
 
-  useEffect(() => {
-    const saved = window.localStorage.getItem("english-cut-practice-best");
-    if (saved) {
-      setBestScore(Number(saved));
-    }
-  }, []);
+useEffect(() => {
+  const saved = window.localStorage.getItem("english-cut-practice-best");
+  if (saved) {
+    setBestScore(Number(saved));
+  }
+
+  const savedVerbSpeed = window.localStorage.getItem(
+    "english-cut-practice-verb-speed-best"
+  );
+  if (savedVerbSpeed) {
+    setVerbSpeedBestScore(Number(savedVerbSpeed));
+  }
+}, []);
 
 function startPractice() {
   setMode("practice");
@@ -682,6 +720,39 @@ function startVerbMode() {
   setVerbFinished(false);
   
 }
+function startVerbSpeedMode() {
+  setMode("verbSpeedCountdown");
+  setCountdown(3);
+  setVerbSpeedQuestions(shuffleQuestions(questions));
+  setVerbSpeedIndex(0);
+  setVerbSpeedTimeLeft(30);
+  setVerbSpeedResults([]);
+  setVerbSpeedFeedback("");
+  setVerbSpeedSelectedIndex(null);
+  setVerbSpeedIsNewBest(false);
+}
+
+function answerVerbSpeed(index: number) {
+  if (verbSpeedFeedback) return;
+
+  const result = index === verbSpeedAnswerIndex ? "correct" : "wrong";
+
+  const nextResult: VerbSpeedResult = {
+    question: verbSpeedQuestion,
+    selectedIndex: index,
+    result,
+  };
+
+  setVerbSpeedSelectedIndex(index);
+  setVerbSpeedFeedback(result === "correct" ? "正解" : "ここではありません");
+  setVerbSpeedResults((prev) => [...prev, nextResult]);
+
+  window.setTimeout(() => {
+    setVerbSpeedFeedback("");
+    setVerbSpeedSelectedIndex(null);
+    setVerbSpeedIndex((prev) => prev + 1);
+  }, 620);
+}
 function answerVerb(index: number) {
   if (verbAnswered) return;
 
@@ -713,6 +784,13 @@ function nextVerbQuestion() {
     setPracticeScore(0);
     setAnswered(false);
     setFinished(false);
+    setVerbSpeedQuestions([]);
+setVerbSpeedIndex(0);
+setVerbSpeedTimeLeft(30);
+setVerbSpeedResults([]);
+setVerbSpeedFeedback("");
+setVerbSpeedSelectedIndex(null);
+setVerbSpeedIsNewBest(false);
     setNotice("");
     setCountdown(3);
     setSpeedIndex(0);
@@ -846,6 +924,20 @@ setVerbFinished(false);
 
     return () => window.clearTimeout(timer);
   }, [mode, countdown]);
+  useEffect(() => {
+  if (mode !== "verbSpeedCountdown") return;
+
+  if (countdown <= 0) {
+    setMode("verbSpeed");
+    return;
+  }
+
+  const timer = window.setTimeout(() => {
+    setCountdown((prev) => prev - 1);
+  }, 800);
+
+  return () => window.clearTimeout(timer);
+}, [mode, countdown]);
 
   useEffect(() => {
     if (mode !== "speed") return;
@@ -866,6 +958,25 @@ setVerbFinished(false);
 
     return () => window.clearInterval(timer);
   }, [mode]);
+  useEffect(() => {
+  if (mode !== "verbSpeed") return;
+
+  setVerbSpeedTimeLeft(30);
+
+  const timer = window.setInterval(() => {
+    setVerbSpeedTimeLeft((prev) => {
+      if (prev <= 1) {
+        window.clearInterval(timer);
+        setMode("verbSpeedResult");
+        return 0;
+      }
+
+      return prev - 1;
+    });
+  }, 1000);
+
+  return () => window.clearInterval(timer);
+}, [mode]);
 
   useEffect(() => {
     if (mode !== "speedResult") return;
@@ -878,6 +989,22 @@ setVerbFinished(false);
       window.localStorage.setItem("english-cut-practice-best", String(correctCount));
     }
   }, [mode, speedResults, bestScore]);
+useEffect(() => {
+  if (mode !== "verbSpeedResult") return;
+
+  const correctCount = verbSpeedResults.filter(
+    (item) => item.result === "correct"
+  ).length;
+
+  if (correctCount > verbSpeedBestScore) {
+    setVerbSpeedBestScore(correctCount);
+    setVerbSpeedIsNewBest(true);
+    window.localStorage.setItem(
+      "english-cut-practice-verb-speed-best",
+      String(correctCount)
+    );
+  }
+}, [mode, verbSpeedResults, verbSpeedBestScore]);
 
   if (mode === "top") {
     return (
@@ -936,6 +1063,19 @@ setVerbFinished(false);
   <p className="mt-3 text-sm leading-7 text-stone-600">
     文全体の動詞をタップします。
     主語のかたまりが見えると、動詞も見つけやすくなります。
+  </p>
+</button>
+<button
+  onClick={startVerbSpeedMode}
+  className="rounded-3xl border border-stone-200 bg-white p-6 text-left shadow-sm transition hover:bg-stone-100"
+>
+  <p className="text-sm text-stone-500">30秒</p>
+  <p className="mt-3 text-xl font-semibold text-stone-900">
+    動詞を30秒で探す
+  </p>
+  <p className="mt-3 text-sm leading-7 text-stone-600">
+    文全体の動詞をタップします。
+    30秒で、何問見つけられるか試します。
   </p>
 </button>
           </div>
@@ -1107,6 +1247,23 @@ setVerbFinished(false);
       </main>
     );
   }
+  if (mode === "verbSpeedCountdown") {
+  return (
+    <main className="min-h-screen bg-stone-50 text-stone-900">
+      <div className="mx-auto flex min-h-screen max-w-3xl flex-col items-center justify-center px-6 py-16 text-center">
+        <p className="mb-5 text-sm tracking-[0.25em] text-stone-500">
+          動詞を30秒で探す
+        </p>
+        <div className="text-7xl font-semibold tracking-tight text-stone-900">
+          {countdown > 0 ? countdown : "はじめ"}
+        </div>
+        <p className="mt-8 text-stone-600">
+          文全体の動詞をタップします。
+        </p>
+      </div>
+    </main>
+  );
+}
 if (mode === "verb") {
   if (verbFinished) {
     return (
@@ -1132,7 +1289,12 @@ if (mode === "verb") {
             >
               もう一度やる
             </button>
-
+<button
+  onClick={startVerbSpeedMode}
+  className="rounded-full border border-stone-300 bg-white px-6 py-3 text-sm font-medium text-stone-700 transition hover:bg-stone-100"
+>
+  30秒で探す
+</button>
             <button
               onClick={backToTop}
               className="rounded-full border border-stone-300 bg-white px-6 py-3 text-sm font-medium text-stone-700 transition hover:bg-stone-100"
@@ -1250,7 +1412,92 @@ if (mode === "verb") {
     </main>
   );
 }
+if (mode === "verbSpeed") {
+  return (
+    <main className="min-h-screen bg-stone-50 text-stone-900">
+      <div className="mx-auto max-w-3xl px-6 py-12 sm:py-16">
+        <div className="mb-8 flex items-center justify-between text-sm text-stone-500">
+          <span>残り {verbSpeedTimeLeft} 秒</span>
+          <span>{verbSpeedResults.length} 問</span>
+        </div>
 
+        <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
+          <p className="text-sm text-stone-500">文全体の動詞をタップ</p>
+
+          <div className="mt-5 select-none text-2xl leading-[2.3] tracking-tight sm:text-3xl">
+            {verbSpeedQuestion.words.map((word, index) => {
+              const selected = verbSpeedSelectedIndex === index;
+              const correctVerb =
+                verbSpeedFeedback && index === verbSpeedAnswerIndex;
+              const wrongSelected =
+                verbSpeedFeedback &&
+                selected &&
+                index !== verbSpeedAnswerIndex;
+              const inSubject =
+                verbSpeedFeedback &&
+                index <= verbSpeedQuestion.subjectEndIndex;
+              const afterSubject =
+                verbSpeedFeedback &&
+                index > verbSpeedQuestion.subjectEndIndex;
+
+              return (
+                <button
+                  key={`${verbSpeedQuestion.id}-${word}-${index}`}
+                  type="button"
+                  onClick={() => answerVerbSpeed(index)}
+                  disabled={Boolean(verbSpeedFeedback)}
+                  className={[
+                    "inline-block touch-manipulation rounded-md border border-transparent px-1.5 py-0.5 text-left transition",
+                    !verbSpeedFeedback && "cursor-pointer hover:bg-amber-50",
+                    correctVerb &&
+                      "border-emerald-300 bg-emerald-100 text-emerald-900",
+                    wrongSelected &&
+                      "border-rose-200 bg-rose-100 text-rose-800",
+                    verbSpeedFeedback &&
+                      inSubject &&
+                      !correctVerb &&
+                      !wrongSelected &&
+                      "bg-amber-50 text-stone-700",
+                    verbSpeedFeedback &&
+                      afterSubject &&
+                      !correctVerb &&
+                      !wrongSelected &&
+                      "text-stone-400",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  {word}
+                  {index < verbSpeedQuestion.words.length - 1 ? " " : ""}
+                </button>
+              );
+            })}
+          </div>
+
+          {verbSpeedFeedback && (
+            <div
+              className={[
+                "mt-8 rounded-2xl border px-5 py-4 text-center text-lg font-medium",
+                verbSpeedFeedback === "正解" &&
+                  "border-emerald-200 bg-emerald-50 text-emerald-800",
+                verbSpeedFeedback !== "正解" &&
+                  "border-rose-200 bg-rose-50 text-rose-800",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              {verbSpeedFeedback}
+            </div>
+          )}
+        </section>
+
+        <p className="mt-8 text-sm leading-7 text-stone-500">
+          主語の中にある動詞っぽい単語ではなく、文全体の動詞を探します。
+        </p>
+      </div>
+    </main>
+  );
+}
   if (mode === "speed") {
     return (
       <main className="min-h-screen bg-stone-50 text-stone-900">
@@ -1335,7 +1582,160 @@ if (mode === "verb") {
       </main>
     );
   }
+if (mode === "verbSpeedResult") {
+  return (
+    <main className="min-h-screen bg-stone-50 text-stone-900">
+      <div className="mx-auto max-w-3xl px-6 py-12 sm:py-16">
+        <p className="mb-4 text-sm tracking-[0.25em] text-stone-500">
+          VERB RESULT
+        </p>
+        <h1 className="text-3xl font-semibold">動詞30秒の結果</h1>
 
+        <p className="mt-6 text-lg text-stone-700">
+          {verbSpeedResults.length}問中 {verbSpeedCorrectCount}問 正解
+        </p>
+
+        <p className="mt-3 text-stone-600">
+          自己ベスト：
+          {Math.max(verbSpeedBestScore, verbSpeedCorrectCount)}問
+          {verbSpeedIsNewBest ? "（更新）" : ""}
+        </p>
+
+        <div className="mt-8 grid grid-cols-2 gap-3">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
+            <p className="text-sm text-emerald-700">正解</p>
+            <p className="mt-2 text-2xl font-semibold text-emerald-900">
+              {verbSpeedCorrectCount}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-rose-100 bg-white p-4 shadow-sm">
+            <p className="text-sm text-stone-500">ミス</p>
+            <p className="mt-2 text-2xl font-semibold">
+              {verbSpeedWrongCount}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-8 space-y-4">
+          {verbSpeedResults.map((item, index) => {
+            const answerIndex = getMainVerbIndex(item.question);
+            const isOpen =
+              openExplanationId === `verb-speed-${item.question.id}-${index}`;
+
+            return (
+              <section
+                key={`verb-speed-${item.question.id}-${index}`}
+                className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p
+                      className={[
+                        "text-sm",
+                        item.result === "correct" && "text-emerald-700",
+                        item.result === "wrong" && "text-rose-700",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      {index + 1}.{" "}
+                      {item.result === "correct" ? "正解" : "ミス"}
+                    </p>
+
+                    <p className="mt-3 leading-8 text-stone-800">
+                      {item.question.words.map((word, wordIndex) => {
+                        const correctVerb = wordIndex === answerIndex;
+                        const wrongSelected =
+                          item.result === "wrong" &&
+                          wordIndex === item.selectedIndex;
+                        const inSubject =
+                          wordIndex <= item.question.subjectEndIndex;
+
+                        return (
+                          <span
+                            key={`verb-speed-result-${item.question.id}-${index}-${word}-${wordIndex}`}
+                            className={[
+                              correctVerb &&
+                                "rounded-md border border-emerald-300 bg-emerald-100 px-1 py-0.5 text-emerald-900",
+                              wrongSelected &&
+                                "rounded-md border border-rose-200 bg-rose-100 px-1 py-0.5 text-rose-800",
+                              inSubject &&
+                                !correctVerb &&
+                                !wrongSelected &&
+                                "rounded-md bg-amber-50 px-1 py-0.5 text-stone-700",
+                              !inSubject &&
+                                !correctVerb &&
+                                !wrongSelected &&
+                                "text-stone-400",
+                            ]
+                              .filter(Boolean)
+                              .join(" ")}
+                          >
+                            {word}
+                            {wordIndex < item.question.words.length - 1
+                              ? " "
+                              : ""}
+                          </span>
+                        );
+                      })}
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() =>
+                      setOpenExplanationId(
+                        isOpen
+                          ? null
+                          : `verb-speed-${item.question.id}-${index}`
+                      )
+                    }
+                    className="shrink-0 rounded-full border border-stone-300 px-3 py-1.5 text-xs text-stone-600 transition hover:bg-stone-100"
+                  >
+                    {isOpen ? "閉じる" : "解説"}
+                  </button>
+                </div>
+
+                {isOpen && (
+                  <div className="mt-5 rounded-xl bg-stone-50 p-4">
+                    <p className="text-stone-700">
+                      {item.question.translation}
+                    </p>
+                    <p className="mt-3 leading-7 text-stone-700">
+                      文全体の動詞は「
+                      {item.question.words[answerIndex]}
+                      」です。主語は「
+                      {item.question.words
+                        .slice(0, item.question.subjectEndIndex + 1)
+                        .join(" ")}
+                      」までです。
+                    </p>
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+
+        <div className="mt-10 flex flex-wrap gap-3">
+          <button
+            onClick={startVerbSpeedMode}
+            className="rounded-full border border-amber-300 bg-amber-50 px-6 py-3 text-sm font-medium text-stone-900 transition hover:bg-amber-100"
+          >
+            もう一度やる
+          </button>
+
+          <button
+            onClick={backToTop}
+            className="rounded-full border border-stone-300 bg-white px-6 py-3 text-sm font-medium text-stone-700 transition hover:bg-stone-100"
+          >
+            トップに戻る
+          </button>
+        </div>
+      </div>
+    </main>
+  );
+}
 return (
   <main className="min-h-screen bg-stone-50 text-stone-900">
     <div className="mx-auto max-w-3xl px-6 py-12 sm:py-16">
